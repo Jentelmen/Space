@@ -1,0 +1,53 @@
+app:
+  name: "SpaceMonitor"
+  version: "1.0.0"
+
+database:
+  url: "sqlite:///data/spacemonitor.db"
+  echo: false
+
+logging:
+  level: "INFO"
+  file: "logs/spacemonitor.log"
+  format: "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+
+http:
+  timeout_seconds: 15
+  max_retries: 3
+  backoff_factor: 1.5
+  retry_status_codes:
+    - 429
+    - 500
+    - 502
+    - 503
+    - 504
+  user_agent: "SpaceMonitor/1.0 (+https://github.com/spacemonitor/spacemonitor; educational project)"
+
+cache:
+  enabled: true
+  directory: "data/cache"
+  ttl_seconds: 3600
+
+sources:
+  nasa:
+    base_url: "https://api.nasa.gov"
+    neows_endpoint: "/neo/rest/v1/feed"
+    apod_endpoint: "/planetary/apod"
+    default_days_range: 7
+  wikipedia:
+    launches_url: "https://en.wikipedia.org/wiki/Timeline_of_spaceflight"
+
+analytics:
+  moving_average_window: 3
+  iqr_multiplier: 1.5
+  reports_dir: "reports"
+
+notifications:
+  default_max_distance_km: 15000000.0
+  default_min_diameter_km: 0.0
+  only_hazardous: false
+  telegram_api_base: "https://api.telegram.org"
+
+scheduler:
+  update_interval_minutes: 60
+  notify_after_update: true
