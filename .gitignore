@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment & Secrets
+.env
+
+# Runtime data & generated artifacts
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/cache/
+logs/
+*.log
+reports/*.png
+reports/*.csv
+reports/*.json
+
+# IDE
+.vscode/
+.idea/
+.DS_Store

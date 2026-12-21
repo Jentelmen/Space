@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpaceMonitor — Центр мониторинга космических данных</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="cosmos-bg" aria-hidden="true">
+    <div class="nebula nebula-1"></div>
+    <div class="nebula nebula-2"></div>
+    <div class="stars-layer"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar glass">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 40 40" width="36" height="36" fill="none">
+            <circle cx="20" cy="20" r="9" fill="url(#planetGrad)" />
+            <ellipse cx="20" cy="20" rx="17" ry="6.5" transform="rotate(-24 20 20)" stroke="#38bdf8" stroke-width="2" />
+            <circle cx="33" cy="14" r="2.5" fill="#f59e0b" />
+            <defs>
+              <linearGradient id="planetGrad" x1="11" y1="11" x2="29" y2="29" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#38bdf8" />
+                <stop offset="1" stop-color="#6366f1" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">SpaceMonitor <span class="badge badge-cyan">v1.0</span></div>
+          <div class="brand-sub">Центр мониторинга околоземных астероидов и космических запусков</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="healthPill">
+          <span class="dot dot-online"></span>
+          <span>SQLite активна</span>
+        </div>
+        <button class="btn btn-primary" id="openUpdateModalBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          Обновить данные
+        </button>
+        <a class="btn btn-ghost" href="/docs" target="_blank" rel="noopener">API Docs</a>
+      </div>
+    </header>
+
+    <!-- KPI Telemetry Cards -->
+    <section class="kpi-grid" aria-label="Ключевые метрики">
+      <article class="kpi-card glass">
+        <div class="kpi-label">Околоземные астероиды</div>
+        <div class="kpi-value mono" id="kpiAsteroids">—</div>
+        <div class="kpi-meta" id="kpiHazardous">Потенциально опасных (PHA): —</div>
+      </article>
+
+      <article class="kpi-card glass">
+        <div class="kpi-label">Минимальная дистанция до Земли</div>
+        <div class="kpi-value mono accent-cyan" id="kpiMinDistance">—</div>
+        <div class="kpi-meta" id="kpiClosestName">Ближайший объект: —</div>
+      </article>
+
+      <article class="kpi-card glass">
+        <div class="kpi-label">Космические запуски</div>
+        <div class="kpi-value mono accent-violet" id="kpiLaunches">—</div>
+        <div class="kpi-meta" id="kpiPeakYear">Пиковый год: —</div>
+      </article>
+
+      <article class="kpi-card glass">
+        <div class="kpi-label">Сближения и обновления</div>
+        <div class="kpi-value mono accent-emerald" id="kpiApproaches">—</div>
+        <div class="kpi-meta" id="kpiUpdatesMeta">Источников обновлено: —</div>
+      </article>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs glass" role="tablist">
+      <button class="tab-btn active" data-tab="overview" role="tab">Обзор и аналитика</button>
+      <button class="tab-btn" data-tab="asteroids" role="tab">Астероиды и сближения</button>
+      <button class="tab-btn" data-tab="launches" role="tab">Космические запуски</button>
+      <button class="tab-btn" data-tab="reports" role="tab">Графики PNG и экспорт</button>
+      <button class="tab-btn" data-tab="notify" role="tab">Уведомления и журнал</button>
+    </nav>
+
+    <!-- TAB 1: Overview & Analytics -->
+    <main class="tab-panel active" id="tab-overview">
+      <div class="charts-grid">
+        <section class="card glass">
+          <div class="card-header">
+            <div>
+              <h2>Сближения астероидов с Землёй</h2>
+              <p class="card-sub">Дистанция пролёта (млн км) по датам • наведите на точку для телеметрии</p>
+            </div>
+            <div class="legend">
+              <span class="legend-item"><i class="legend-dot safe"></i>Безопасный</span>
+              <span class="legend-item"><i class="legend-dot danger"></i>Опасный (PHA)</span>
+            </div>
+          </div>
+          <div class="chart-box" id="asteroidScatterChart"></div>
+        </section>
+
+        <section class="card glass">
+          <div class="card-header">
+            <div>
+              <h2>Запуски по годам и скользящее среднее</h2>
+              <p class="card-sub">Частота запусков, тренд и выбросы (метод IQR)</p>
+            </div>
+            <label class="inline-control">
+              <span>Окно:</span>
+              <select id="maWindowSelect">
+                <option value="2">2 года</option>
+                <option value="3" selected>3 года</option>
+                <option value="5">5 лет</option>
+              </select>
+            </label>
+          </div>
+          <div class="chart-box" id="launchesBarChart"></div>
+        </section>
+      </div>
+
+      <div class="overview-bottom">
+        <section class="card glass">
+          <div class="card-header">
+            <div>
+              <h2>Аналитическая сводка (pandas &amp; IQR)</h2>
+              <p class="card-sub">Ключевые статистические показатели по текущей базе SQLite</p>
+            </div>
+          </div>
+          <div class="stats-grid" id="analyticsStatsGrid"></div>
+        </section>
+
+        <section class="card glass">
+          <div class="card-header">
+            <div>
+              <h2>NASA APOD — Фото космоса дня</h2>
+              <p class="card-sub">Данные из Astronomy Picture of the Day API</p>
+            </div>
+          </div>
+          <div id="apodContainer" class="apod-box"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- TAB 2: Asteroids -->
+    <main class="tab-panel" id="tab-asteroids">
+      <section class="card glass">
+        <div class="card-header wrap">
+          <div>
+            <h2>Каталог околоземных астероидов</h2>
+            <p class="card-sub">Поиск, фильтрация по опасности/диаметру и ручное добавление объектов</p>
+          </div>
+          <div class="toolbar">
+            <input type="search" id="asteroidSearch" class="input" placeholder="Поиск по имени или NASA ID..." />
+            <input type="number" id="asteroidMinDiam" class="input input-sm" step="0.05" min="0" placeholder="Мин. Ø (км)" />
+            <label class="checkbox-pill">
+              <input type="checkbox" id="asteroidOnlyHazardous" />
+              <span>Только PHA</span>
+            </label>
+            <button class="btn btn-primary" id="openAddAsteroidBtn">+ Добавить астероид</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>NASA ID</th>
+                <th>Название</th>
+                <th>Статус</th>
+                <th>Диаметр (км)</th>
+                <th>Магнитуда H</th>
+                <th>Ближ. сближение</th>
+                <th>Дистанция (км)</th>
+                <th>Скорость (км/с)</th>
+                <th>Источник</th>
+              </tr>
+            </thead>
+            <tbody id="asteroidsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 3: Launches -->
+    <main class="tab-panel" id="tab-launches">
+      <section class="card glass">
+        <div class="card-header wrap">
+          <div>
+            <h2>История космических запусков</h2>
+            <p class="card-sub">Данные Wikipedia Timeline_of_spaceflight и ручные записи</p>
+          </div>
+          <div class="toolbar">
+            <input type="search" id="launchSearch" class="input" placeholder="Поиск миссии, страны, ракеты..." />
+            <input type="number" id="launchStartYear" class="input input-sm" min="1940" max="2100" placeholder="Год от" />
+            <input type="number" id="launchEndYear" class="input input-sm" min="1940" max="2100" placeholder="Год до" />
+            <button class="btn btn-primary" id="openAddLaunchBtn">+ Добавить запуск</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Год</th>
+                <th>Дата</th>
+                <th>Миссия</th>
+                <th>Страна / оператор</th>
+                <th>Ракета-носитель</th>
+                <th>Исход</th>
+                <th>Примечания</th>
+              </tr>
+            </thead>
+            <tbody id="launchesTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 4: Matplotlib Reports & Export -->
+    <main class="tab-panel" id="tab-reports">
+      <section class="card glass">
+        <div class="card-header wrap">
+          <div>
+            <h2>Аналитические графики Matplotlib (reports/)</h2>
+            <p class="card-sub">Три отдельных PNG-графика, готовых для вставки в отчёт и демонстрации</p>
+          </div>
+          <button class="btn btn-primary" id="regenReportsBtn">Перестроить все 3 графика</button>
+        </div>
+
+        <div class="reports-gallery">
+          <figure class="report-card">
+            <div class="report-title">1. Частота космических запусков по годам</div>
+            <a id="linkChartLaunches" href="/reports/launches_by_year.png" target="_blank" rel="noopener">
+              <img id="imgChartLaunches" src="/reports/launches_by_year.png" alt="Частота запусков по годам" loading="lazy" />
+            </a>
+          </figure>
+          <figure class="report-card">
+            <div class="report-title">2. Расстояния астероидов до Земли</div>
+            <a id="linkChartAsteroids" href="/reports/asteroid_distances.png" target="_blank" rel="noopener">
+              <img id="imgChartAsteroids" src="/reports/asteroid_distances.png" alt="Расстояния астероидов" loading="lazy" />
+            </a>
+          </figure>
+          <figure class="report-card">
+            <div class="report-title">3. Скользящее среднее количества запусков</div>
+            <a id="linkChartMovingAvg" href="/reports/launches_moving_average.png" target="_blank" rel="noopener">
+              <img id="imgChartMovingAvg" src="/reports/launches_moving_average.png" alt="Скользящее среднее запусков" loading="lazy" />
+            </a>
+          </figure>
+        </div>
+      </section>
+
+      <section class="card glass">
+        <div class="card-header">
+          <div>
+            <h2>Экспорт данных в CSV и JSON</h2>
+            <p class="card-sub">Мгновенная выгрузка таблиц базы данных SpaceMonitor</p>
+          </div>
+        </div>
+        <div class="export-grid">
+          <div class="export-item">
+            <div>
+              <strong>Астероиды (asteroids)</strong>
+              <p class="card-sub">Каталог NEO, диаметры и опасность</p>
+            </div>
+            <div class="export-actions">
+              <a class="btn btn-outline" href="/api/export/asteroids?file_format=csv">CSV</a>
+              <a class="btn btn-outline" href="/api/export/asteroids?file_format=json">JSON</a>
+            </div>
+          </div>
+          <div class="export-item">
+            <div>
+              <strong>Сближения (approaches)</strong>
+              <p class="card-sub">Даты пролётов, дистанции и скорости</p>
+            </div>
+            <div class="export-actions">
+              <a class="btn btn-outline" href="/api/export/approaches?file_format=csv">CSV</a>
+              <a class="btn btn-outline" href="/api/export/approaches?file_format=json">JSON</a>
+            </div>
+          </div>
+          <div class="export-item">
+            <div>
+              <strong>Космические запуски (launches)</strong>
+              <p class="card-sub">История миссий, ракет и стран</p>
+            </div>
+            <div class="export-actions">
+              <a class="btn btn-outline" href="/api/export/launches?file_format=csv">CSV</a>
+              <a class="btn btn-outline" href="/api/export/launches?file_format=json">JSON</a>
+            </div>
+          </div>
+          <div class="export-item">
+            <div>
+              <strong>Фото дня NASA (apod)</strong>
+              <p class="card-sub">Описания и ссылки на снимки</p>
+            </div>
+            <div class="export-actions">
+              <a class="btn btn-outline" href="/api/export/apod?file_format=csv">CSV</a>
+              <a class="btn btn-outline" href="/api/export/apod?file_format=json">JSON</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 5: Notifications & Update Log -->
+    <main class="tab-panel" id="tab-notify">
+      <div class="two-col">
+        <section class="card glass">
+          <div class="card-header">
+            <div>
+              <h2>Уведомления о сближениях (Telegram)</h2>
+              <p class="card-sub" id="telegramStatusSub">Проверка пороговых значений и отправка оповещений</p>
+            </div>
+          </div>
+          <form id="notifyForm" class="form-grid">
+            <label>
+              <span>Макс. дистанция до Земли (км)</span>
+              <input type="number" name="max_distance_km" class="input" value="15000000" step="100000" min="1" />
+            </label>
+            <label>
+              <span>Мин. диаметр астероида (км)</span>
+              <input type="number" name="min_diameter_km" class="input" value="0" step="0.05" min="0" />
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" name="only_hazardous" />
+              <span>Только потенциально опасные (PHA)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" name="include_notified" checked />
+              <span>Включать уже обработанные сближения</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" name="dry_run" checked />
+              <span>Тестовый режим (dry-run, без пометки в БД)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" name="send_telegram" />
+              <span>Отправить через Telegram Bot API</span>
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Проверить уведомления</button>
+            </div>
+          </form>
+          <div id="notifyResults" class="notify-results"></div>
+        </section>
+
+        <section class="card glass">
+          <div class="card-header">
+            <div>
+              <h2>Журнал обновлений (data_updates)</h2>
+              <p class="card-sub">История синхронизации источников и изоляции ошибок</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Время (UTC)</th>
+                  <th>Источник</th>
+                  <th>Статус</th>
+                  <th>Получено / Новых</th>
+                  <th>Ошибка</th>
+                </tr>
+              </thead>
+              <tbody id="updatesTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- MODAL: Update Sources -->
+  <div class="modal-backdrop" id="updateModal" hidden>
+    <div class="modal glass">
+      <div class="modal-header">
+        <h3>Обновить данные из внешних источников</h3>
+        <button class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="updateForm" class="form-grid">
+        <label>
+          <span>Начальная дата (NASA)</span>
+          <input type="date" name="start_date" class="input" />
+        </label>
+        <label>
+          <span>Конечная дата (NASA)</span>
+          <input type="date" name="end_date" class="input" />
+        </label>
+        <div class="source-checks">
+          <label class="checkbox-row"><input type="checkbox" name="source" value="nasa_neows" checked /><span>NASA NeoWs (астероиды и сближения)</span></label>
+          <label class="checkbox-row"><input type="checkbox" name="source" value="nasa_apod" checked /><span>NASA APOD (фото дня)</span></label>
+          <label class="checkbox-row"><input type="checkbox" name="source" value="wikipedia_launches" checked /><span>Wikipedia (история запусков)</span></label>
+          <label class="checkbox-row"><input type="checkbox" name="use_cache" checked /><span>Использовать файловый кэш</span></label>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal>Отмена</button>
+          <button type="submit" class="btn btn-primary" id="submitUpdateBtn">Запустить обновление</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add Asteroid -->
+  <div class="modal-backdrop" id="addAsteroidModal" hidden>
+    <div class="modal glass">
+      <div class="modal-header">
+        <h3>Добавить астероид вручную</h3>
+        <button class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="addAsteroidForm" class="form-grid">
+        <label>
+          <span>NASA ID *</span>
+          <input type="text" name="nasa_id" class="input" required placeholder="Например, 99942" />
+        </label>
+        <label>
+          <span>Название *</span>
+          <input type="text" name="name" class="input" required placeholder="Например, 99942 Apophis" />
+        </label>
+        <label>
+          <span>Мин. диаметр (км)</span>
+          <input type="number" name="diameter_min_km" class="input" step="0.001" min="0" placeholder="0.31" />
+        </label>
+        <label>
+          <span>Макс. диаметр (км)</span>
+          <input type="number" name="diameter_max_km" class="input" step="0.001" min="0" placeholder="0.37" />
+        </label>
+        <label>
+          <span>Абсолютная магнитуда H</span>
+          <input type="number" name="absolute_magnitude_h" class="input" step="0.1" placeholder="19.7" />
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" name="is_potentially_hazardous" />
+          <span>Потенциально опасный (PHA)</span>
+        </label>
+        <label>
+          <span>Дата сближения (опционально)</span>
+          <input type="date" name="approach_date" class="input" />
+        </label>
+        <label>
+          <span>Дистанция сближения (км)</span>
+          <input type="number" name="miss_distance_km" class="input" step="100" min="1" placeholder="38012" />
+        </label>
+        <label>
+          <span>Относительная скорость (км/с)</span>
+          <input type="number" name="relative_velocity_km_s" class="input" step="0.01" min="0" placeholder="7.42" />
+        </label>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal>Отмена</button>
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add Launch -->
+  <div class="modal-backdrop" id="addLaunchModal" hidden>
+    <div class="modal glass">
+      <div class="modal-header">
+        <h3>Добавить космический запуск</h3>
+        <button class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="addLaunchForm" class="form-grid">
+        <label>
+          <span>Название миссии *</span>
+          <input type="text" name="mission_name" class="input" required placeholder="Например, Sputnik 1" />
+        </label>
+        <label>
+          <span>Год запуска *</span>
+          <input type="number" name="launch_year" class="input" required min="1940" max="2100" placeholder="1957" />
+        </label>
+        <label>
+          <span>Точная дата (опционально)</span>
+          <input type="date" name="launch_date" class="input" />
+        </label>
+        <label>
+          <span>Страна / оператор</span>
+          <input type="text" name="country" class="input" placeholder="Soviet Union" />
+        </label>
+        <label>
+          <span>Ракета-носитель</span>
+          <input type="text" name="rocket" class="input" placeholder="R-7 Semyorka" />
+        </label>
+        <label>
+          <span>Исход</span>
+          <input type="text" name="outcome" class="input" value="Success" />
+        </label>
+        <label class="full-span">
+          <span>Примечания</span>
+          <input type="text" name="notes" class="input" placeholder="Первый искусственный спутник Земли" />
+        </label>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-close-modal>Отмена</button>
+          <button type="submit" class="btn btn-primary">Сохранить</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="chartTooltip" class="chart-tooltip" hidden></div>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
