@@ -24,11 +24,30 @@ class DatabaseConfig:
 
 @dataclass(frozen=True)
 class LoggingConfig:
-    """Настройки логирования."""
+    """Настройки логирования (общий журнал и отдельный журнал ошибок)."""
 
     level: str = "INFO"
     file: str = "logs/spacemonitor.log"
+    error_file: str = "logs/errors.log"
     format: str = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+
+
+@dataclass(frozen=True)
+class ApiServerConfig:
+    """Настройки отдельного Backend REST API сервера."""
+
+    host: str = "127.0.0.1"
+    port: int = 8000
+    cors_origins: tuple[str, ...] = ("http://127.0.0.1:3000", "http://localhost:3000")
+
+
+@dataclass(frozen=True)
+class FrontendConfig:
+    """Настройки отдельного Frontend-сайта."""
+
+    host: str = "127.0.0.1"
+    port: int = 3000
+    api_base_url: str = "http://127.0.0.1:8000"
 
 
 @dataclass(frozen=True)
@@ -114,6 +133,8 @@ class AppConfig:
     analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
     notifications: NotificationsConfig = field(default_factory=NotificationsConfig)
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    api: ApiServerConfig = field(default_factory=ApiServerConfig)
+    frontend: FrontendConfig = field(default_factory=FrontendConfig)
 
     def resolve_path(self, raw_path: str | Path) -> Path:
         """Возвращает абсолютный путь, разрешая относительный относительно base_dir."""
@@ -171,6 +192,8 @@ def load_config(
     analytics_sec = raw.get("analytics", {}) or {}
     notif_sec = raw.get("notifications", {}) or {}
     sched_sec = raw.get("scheduler", {}) or {}
+    api_sec = raw.get("api", {}) or {}
+    front_sec = raw.get("frontend", {}) or {}
 
     db_url = os.getenv("SPACEMONITOR_DB_URL") or str(db_sec.get("url", "sqlite:///data/spacemonitor.db"))
     log_level = os.getenv("SPACEMONITOR_LOG_LEVEL") or str(log_sec.get("level", "INFO"))
@@ -180,6 +203,9 @@ def load_config(
 
     retry_codes_raw = http_sec.get("retry_status_codes", [429, 500, 502, 503, 504])
     retry_codes = tuple(int(code) for code in retry_codes_raw)
+
+    cors_raw = api_sec.get("cors_origins", ["http://127.0.0.1:3000", "http://localhost:3000"])
+    cors_origins = tuple(str(origin) for origin in cors_raw)
 
     base_dir = resolved_path.resolve().parent if resolved_path.exists() else PROJECT_ROOT
 
@@ -194,6 +220,7 @@ def load_config(
         logging=LoggingConfig(
             level=log_level.upper(),
             file=str(log_sec.get("file", "logs/spacemonitor.log")),
+            error_file=str(log_sec.get("error_file", "logs/errors.log")),
             format=str(log_sec.get("format", "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s")),
         ),
         http=HttpConfig(
@@ -236,5 +263,18 @@ def load_config(
         scheduler=SchedulerConfig(
             update_interval_minutes=int(sched_sec.get("update_interval_minutes", 60)),
             notify_after_update=bool(sched_sec.get("notify_after_update", True)),
+        ),
+        api=ApiServerConfig(
+            host=os.getenv("SPACEMONITOR_API_HOST") or str(api_sec.get("host", "127.0.0.1")),
+            port=int(os.getenv("SPACEMONITOR_API_PORT") or api_sec.get("port", 8000)),
+            cors_origins=cors_origins,
+        ),
+        frontend=FrontendConfig(
+            host=os.getenv("SPACEMONITOR_FRONTEND_HOST") or str(front_sec.get("host", "127.0.0.1")),
+            port=int(os.getenv("SPACEMONITOR_FRONTEND_PORT") or front_sec.get("port", 3000)),
+            api_base_url=(
+                os.getenv("SPACEMONITOR_API_BASE_URL")
+                or str(front_sec.get("api_base_url", "http://127.0.0.1:8000"))
+            ).rstrip("/"),
         ),
     )

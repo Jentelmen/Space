@@ -51,7 +51,11 @@ def test_config(tmp_path: Path) -> AppConfig:
         version="1.0.0",
         base_dir=tmp_path,
         database=DatabaseConfig(url=f"sqlite:///{db_path.as_posix()}", echo=False),
-        logging=LoggingConfig(level="WARNING", file=str(tmp_path / "logs" / "test.log")),
+        logging=LoggingConfig(
+            level="WARNING",
+            file=str(tmp_path / "logs" / "test.log"),
+            error_file=str(tmp_path / "logs" / "errors.log"),
+        ),
         http=HttpConfig(
             timeout_seconds=5.0,
             max_retries=2,

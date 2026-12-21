@@ -1,25 +1,23 @@
 @echo off
-chcp 65001 >nul
 setlocal
 
 cd /d "%~dp0"
 
-set "PYTHON_EXE=%~dp0.venv\Scripts\python.exe"
-if not exist "%PYTHON_EXE%" (
-    echo [ERROR] Virtual environment not found: "%PYTHON_EXE%"
+if not exist "%~dp0.venv\Scripts\python.exe" (
+    echo [ERROR] Virtual environment not found: "%~dp0.venv\Scripts\python.exe"
     pause
     exit /b 1
 )
 
 echo ============================================================
-echo        SpaceMonitor Web - Локальный запуск сайта
+echo     SpaceMonitor - Starting Backend API + Frontend Site
 echo ============================================================
-echo  Адрес сайта:   http://127.0.0.1:8000
-echo  Swagger API:   http://127.0.0.1:8000/docs
-echo  Для остановки закройте окно или нажмите Ctrl+C
+echo  1) Backend REST API -^> http://127.0.0.1:8000
+echo  2) Frontend Website -^> http://127.0.0.1:3000
 echo ============================================================
-echo.
 
-"%PYTHON_EXE%" -m app.main web --host 127.0.0.1 --port 8000 --open-browser
-pause
+start "SpaceMonitor Backend API (8000)" cmd /k call "%~dp0run_api.bat"
+timeout /t 2 /nobreak >nul
+start "SpaceMonitor Frontend Website (3000)" cmd /k call "%~dp0run_frontend.bat"
+
 endlocal

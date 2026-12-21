@@ -9,7 +9,20 @@ database:
 logging:
   level: "INFO"
   file: "logs/spacemonitor.log"
+  error_file: "logs/errors.log"
   format: "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+
+api:
+  host: "127.0.0.1"
+  port: 8000
+  cors_origins:
+    - "http://127.0.0.1:3000"
+    - "http://localhost:3000"
+
+frontend:
+  host: "127.0.0.1"
+  port: 3000
+  api_base_url: "http://127.0.0.1:8000"
 
 http:
   timeout_seconds: 15

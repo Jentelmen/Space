@@ -1,9 +1,15 @@
-/* SpaceMonitor Web Dashboard Client */
+/* SpaceMonitor Standalone Frontend Client (подключается к отдельному Backend REST API) */
+
+const API_BASE = (window.SPACEMONITOR_API_BASE || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 const state = {
   summary: null,
   maWindow: 3,
 };
+
+function apiUrl(path) {
+  return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+}
 
 function fmtNum(val, decimals = 0) {
   if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
@@ -30,11 +36,60 @@ function showToast(message, type = "info") {
   setTimeout(() => el.remove(), 4500);
 }
 
-async function apiFetch(url, options = {}) {
-  const resp = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
+/* ---------- Централизованная отправка ошибок Frontend -> Backend logs/errors.log ---------- */
+let _reportingError = false;
+function reportFrontendError(message, { source = null, stack = null, context = null } = {}) {
+  if (_reportingError) return;
+  _reportingError = true;
+  fetch(apiUrl("/api/client-errors"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      message: String(message || "Unknown frontend error").slice(0, 1000),
+      source,
+      url: window.location.href,
+      stack: stack ? String(stack).slice(0, 4000) : null,
+      context,
+    }),
+  })
+    .catch(() => {
+      // Если сам API недоступен — не зацикливаемся
+    })
+    .finally(() => {
+      _reportingError = false;
+    });
+}
+
+window.addEventListener("error", (event) => {
+  reportFrontendError(event.message || "Unhandled window error", {
+    source: event.filename ? `${event.filename}:${event.lineno}` : "window.onerror",
+    stack: event.error && event.error.stack ? event.error.stack : null,
+    context: "window.error",
   });
+});
+
+window.addEventListener("unhandledrejection", (event) => {
+  const reason = event.reason;
+  reportFrontendError(reason instanceof Error ? reason.message : String(reason), {
+    source: "unhandledrejection",
+    stack: reason instanceof Error ? reason.stack : null,
+    context: "promise.rejection",
+  });
+});
+
+async function apiFetch(path, options = {}) {
+  const url = apiUrl(path);
+  let resp;
+  try {
+    resp = await fetch(url, {
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+    });
+  } catch (netErr) {
+    setApiStatus(false);
+    throw new Error(`Нет связи с Backend API (${API_BASE}): ${netErr.message}`);
+  }
+
   const text = await resp.text();
   let data = null;
   try {
@@ -44,9 +99,40 @@ async function apiFetch(url, options = {}) {
   }
   if (!resp.ok) {
     const detail = data && data.detail ? data.detail : `HTTP ${resp.status}`;
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    const errText = typeof detail === "string" ? detail : JSON.stringify(detail);
+    if (resp.status >= 500) {
+      reportFrontendError(`API ${resp.status} on ${path}: ${errText}`, {
+        source: path,
+        context: "apiFetch",
+      });
+    }
+    throw new Error(errText);
   }
   return data;
+}
+
+function setApiStatus(online) {
+  const pill = document.getElementById("healthPill");
+  const dot = document.getElementById("healthDot");
+  const txt = document.getElementById("healthText");
+  if (online) {
+    pill.classList.remove("offline");
+    dot.className = "dot dot-online";
+    txt.textContent = `API активен (${API_BASE.replace(/^https?:\/\//, "")})`;
+  } else {
+    pill.classList.add("offline");
+    dot.className = "dot dot-offline";
+    txt.textContent = `API недоступен (${API_BASE.replace(/^https?:\/\//, "")})`;
+  }
+}
+
+async function checkApiHealth() {
+  try {
+    await apiFetch("/api/health");
+    setApiStatus(true);
+  } catch {
+    setApiStatus(false);
+  }
 }
 
 /* ---------- Tabs & Modals ---------- */
@@ -62,7 +148,10 @@ function initTabs() {
       if (target === "asteroids") loadAsteroids();
       if (target === "launches") loadLaunches();
       if (target === "reports") refreshReportImages();
-      if (target === "notify") loadUpdates();
+      if (target === "notify") {
+        loadUpdates();
+        loadErrorLogs();
+      }
     });
   });
 }
@@ -295,6 +384,7 @@ function renderLaunchesChart(yearly, outlierYears = []) {
 async function loadSummary() {
   try {
     const data = await apiFetch(`/api/summary?window=${state.maWindow}`);
+    setApiStatus(true);
     state.summary = data;
 
     const counts = data.table_counts || {};
@@ -557,7 +647,45 @@ async function loadUpdates() {
   }
 }
 
-/* ---------- Reports ---------- */
+async function loadErrorLogs() {
+  const box = document.getElementById("errorLogBox");
+  try {
+    const data = await apiFetch("/api/errors?limit=40");
+    if (!data.lines || !data.lines.length) {
+      box.textContent = "Ошибок в logs/errors.log пока не зафиксировано.";
+      return;
+    }
+    box.textContent = data.lines.join("\n");
+  } catch (err) {
+    box.textContent = `Не удалось загрузить logs/errors.log: ${err.message}`;
+  }
+}
+
+/* ---------- Reports & Exports ---------- */
+function initExportLinks() {
+  const entities = [
+    { id: "asteroids", title: "Астероиды (asteroids)", sub: "Каталог NEO, диаметры и опасность" },
+    { id: "approaches", title: "Сближения (approaches)", sub: "Даты пролётов, дистанции и скорости" },
+    { id: "launches", title: "Космические запуски (launches)", sub: "История миссий, ракет и стран" },
+    { id: "apod", title: "Фото дня NASA (apod)", sub: "Описания и ссылки на снимки" },
+  ];
+  document.getElementById("exportGrid").innerHTML = entities
+    .map(
+      (e) => `
+      <div class="export-item">
+        <div>
+          <strong>${e.title}</strong>
+          <p class="card-sub">${e.sub}</p>
+        </div>
+        <div class="export-actions">
+          <a class="btn btn-outline" href="${apiUrl(`/api/export/${e.id}?file_format=csv`)}">CSV</a>
+          <a class="btn btn-outline" href="${apiUrl(`/api/export/${e.id}?file_format=json`)}">JSON</a>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
 function refreshReportImages() {
   const ts = Date.now();
   const map = [
@@ -565,14 +693,18 @@ function refreshReportImages() {
     ["imgChartAsteroids", "linkChartAsteroids", "/reports/asteroid_distances.png"],
     ["imgChartMovingAvg", "linkChartMovingAvg", "/reports/launches_moving_average.png"],
   ];
-  map.forEach(([imgId, linkId, base]) => {
-    document.getElementById(imgId).src = `${base}?t=${ts}`;
-    document.getElementById(linkId).href = `${base}?t=${ts}`;
+  map.forEach(([imgId, linkId, path]) => {
+    const full = `${apiUrl(path)}?t=${ts}`;
+    document.getElementById(imgId).src = full;
+    document.getElementById(linkId).href = full;
   });
 }
 
 /* ---------- Actions & Forms ---------- */
 function initForms() {
+  document.getElementById("apiDocsLink").href = apiUrl("/docs");
+  document.getElementById("refreshErrorLogsBtn").addEventListener("click", loadErrorLogs);
+
   document.getElementById("maWindowSelect").addEventListener("change", (e) => {
     state.maWindow = Number(e.target.value);
     loadSummary();
@@ -638,11 +770,11 @@ function initForms() {
       }
       if (fail.length) {
         showToast(
-          `Ошибки (${fail.map((f) => f.source_code).join(", ")}). Подробности в журнале.`,
+          `Ошибки (${fail.map((f) => f.source_code).join(", ")}). Подробности в журнале ошибок.`,
           "error"
         );
       }
-      await Promise.all([loadSummary(), loadAsteroids(), loadLaunches(), loadUpdates()]);
+      await Promise.all([loadSummary(), loadAsteroids(), loadLaunches(), loadUpdates(), loadErrorLogs()]);
     } catch (err) {
       showToast(`Ошибка обновления: ${err.message}`, "error");
     } finally {
@@ -753,6 +885,9 @@ function initForms() {
 document.addEventListener("DOMContentLoaded", () => {
   initTabs();
   initModals();
+  initExportLinks();
   initForms();
+  refreshReportImages();
+  checkApiHealth();
   loadSummary();
 });

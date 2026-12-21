@@ -24,5 +24,7 @@ COPY tests ./tests
 
 RUN mkdir -p /app/data /app/reports /app/logs
 
+EXPOSE 8000
+
 ENTRYPOINT ["python", "-m", "app.main"]
 CMD ["--help"]

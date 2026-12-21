@@ -272,24 +272,48 @@ def build_parser() -> argparse.ArgumentParser:
         help="Ограничить число циклов работы планировщика (полезно для проверки).",
     )
 
-    # 11. web (локальный веб-сайт и REST API)
-    p_web = subparsers.add_parser(
-        "web",
-        help="Запустить локальный веб-интерфейс SpaceMonitor (FastAPI + Uvicorn).",
+    # 11. api (отдельный Backend REST API)
+    p_api = subparsers.add_parser(
+        "api",
+        help="Запустить отдельный Backend REST API SpaceMonitor (FastAPI + Uvicorn).",
     )
-    p_web.add_argument(
+    p_api.add_argument(
         "--host",
         type=str,
-        default="127.0.0.1",
-        help="Адрес для привязки веб-сервера (по умолчанию 127.0.0.1).",
+        default=None,
+        help="Адрес для привязки API-сервера (по умолчанию из config.yaml: 127.0.0.1).",
     )
-    p_web.add_argument(
+    p_api.add_argument(
         "--port",
         type=int,
-        default=8000,
-        help="Порт веб-сервера (по умолчанию 8000).",
+        default=None,
+        help="Порт API-сервера (по умолчанию из config.yaml: 8000).",
     )
-    p_web.add_argument(
+
+    # 12. frontend (отдельный Frontend-сайт)
+    p_front = subparsers.add_parser(
+        "frontend",
+        help="Запустить отдельный Frontend-сайт SpaceMonitor (статический HTTP-сервер).",
+    )
+    p_front.add_argument(
+        "--host",
+        type=str,
+        default=None,
+        help="Адрес для привязки сайта (по умолчанию из config.yaml: 127.0.0.1).",
+    )
+    p_front.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Порт сайта (по умолчанию из config.yaml: 3000).",
+    )
+    p_front.add_argument(
+        "--api-url",
+        type=str,
+        default=None,
+        help="URL отдельного Backend REST API (по умолчанию http://127.0.0.1:8000).",
+    )
+    p_front.add_argument(
         "--open-browser",
         action="store_true",
         help="Автоматически открыть сайт в браузере после запуска.",
@@ -587,21 +611,34 @@ def _cmd_schedule(args: argparse.Namespace, config: AppConfig, db_manager: Datab
     return 0
 
 
-def _cmd_web(args: argparse.Namespace, config: AppConfig, db_manager: DatabaseManager) -> int:
-    import threading
-    import webbrowser
+def _cmd_api(args: argparse.Namespace, config: AppConfig, db_manager: DatabaseManager) -> int:
     import uvicorn
-    from app.web.server import create_app
+    from app.api.server import create_api_app
 
-    web_app = create_app(config=config, db_manager=db_manager)
-    url = f"http://{args.host}:{args.port}"
-    print(f"SpaceMonitor Web запущен: {url} (Swagger API: {url}/docs)")
+    host = args.host or config.api.host
+    port = args.port or config.api.port
+    api_app = create_api_app(config=config, db_manager=db_manager)
+    url = f"http://{host}:{port}"
+    print(f"SpaceMonitor Backend API запущен: {url} (Swagger: {url}/docs)")
+    print(f"Журнал ошибок: {config.resolve_path(config.logging.error_file)}")
     print("Для остановки сервера нажмите Ctrl+C.")
 
-    if args.open_browser:
-        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    uvicorn.run(api_app, host=host, port=port, log_level="info")
+    return 0
 
-    uvicorn.run(web_app, host=args.host, port=args.port, log_level="info")
+
+def _cmd_frontend(args: argparse.Namespace, config: AppConfig) -> int:
+    from frontend.serve import run_frontend
+
+    host = args.host or config.frontend.host
+    port = args.port or config.frontend.port
+    api_url = args.api_url or config.frontend.api_base_url
+    run_frontend(
+        host=host,
+        port=port,
+        api_base_url=api_url,
+        open_browser=args.open_browser,
+    )
     return 0
 
 
@@ -632,8 +669,10 @@ def run_cli(argv: Optional[Sequence[str]] = None) -> int:
             return _cmd_apod(args, db_manager)
         if args.command == "schedule":
             return _cmd_schedule(args, config, db_manager)
-        if args.command == "web":
-            return _cmd_web(args, config, db_manager)
+        if args.command == "api":
+            return _cmd_api(args, config, db_manager)
+        if args.command == "frontend":
+            return _cmd_frontend(args, config)
 
         parser.print_help()
         return 2

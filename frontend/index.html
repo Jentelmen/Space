@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SpaceMonitor — Центр мониторинга космических данных</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="cosmos-bg" aria-hidden="true">
@@ -32,20 +32,20 @@
         </div>
         <div>
           <div class="brand-title">SpaceMonitor <span class="badge badge-cyan">v1.0</span></div>
-          <div class="brand-sub">Центр мониторинга околоземных астероидов и космических запусков</div>
+          <div class="brand-sub">Отдельный Frontend • Подключение к Backend REST API</div>
         </div>
       </div>
 
       <div class="topbar-actions">
         <div class="status-pill" id="healthPill">
-          <span class="dot dot-online"></span>
-          <span>SQLite активна</span>
+          <span class="dot dot-online" id="healthDot"></span>
+          <span id="healthText">Подключение к API...</span>
         </div>
         <button class="btn btn-primary" id="openUpdateModalBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           Обновить данные
         </button>
-        <a class="btn btn-ghost" href="/docs" target="_blank" rel="noopener">API Docs</a>
+        <a class="btn btn-ghost" id="apiDocsLink" href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener">API Docs</a>
       </div>
     </header>
 
@@ -82,7 +82,7 @@
       <button class="tab-btn" data-tab="asteroids" role="tab">Астероиды и сближения</button>
       <button class="tab-btn" data-tab="launches" role="tab">Космические запуски</button>
       <button class="tab-btn" data-tab="reports" role="tab">Графики PNG и экспорт</button>
-      <button class="tab-btn" data-tab="notify" role="tab">Уведомления и журнал</button>
+      <button class="tab-btn" data-tab="notify" role="tab">Уведомления и журнал ошибок</button>
     </nav>
 
     <!-- TAB 1: Overview & Analytics -->
@@ -223,7 +223,7 @@
         <div class="card-header wrap">
           <div>
             <h2>Аналитические графики Matplotlib (reports/)</h2>
-            <p class="card-sub">Три отдельных PNG-графика, готовых для вставки в отчёт и демонстрации</p>
+            <p class="card-sub">Три отдельных PNG-графика, запрашиваемых с Backend API</p>
           </div>
           <button class="btn btn-primary" id="regenReportsBtn">Перестроить все 3 графика</button>
         </div>
@@ -231,20 +231,20 @@
         <div class="reports-gallery">
           <figure class="report-card">
             <div class="report-title">1. Частота космических запусков по годам</div>
-            <a id="linkChartLaunches" href="/reports/launches_by_year.png" target="_blank" rel="noopener">
-              <img id="imgChartLaunches" src="/reports/launches_by_year.png" alt="Частота запусков по годам" loading="lazy" />
+            <a id="linkChartLaunches" href="#" target="_blank" rel="noopener">
+              <img id="imgChartLaunches" alt="Частота запусков по годам" loading="lazy" />
             </a>
           </figure>
           <figure class="report-card">
             <div class="report-title">2. Расстояния астероидов до Земли</div>
-            <a id="linkChartAsteroids" href="/reports/asteroid_distances.png" target="_blank" rel="noopener">
-              <img id="imgChartAsteroids" src="/reports/asteroid_distances.png" alt="Расстояния астероидов" loading="lazy" />
+            <a id="linkChartAsteroids" href="#" target="_blank" rel="noopener">
+              <img id="imgChartAsteroids" alt="Расстояния астероидов" loading="lazy" />
             </a>
           </figure>
           <figure class="report-card">
             <div class="report-title">3. Скользящее среднее количества запусков</div>
-            <a id="linkChartMovingAvg" href="/reports/launches_moving_average.png" target="_blank" rel="noopener">
-              <img id="imgChartMovingAvg" src="/reports/launches_moving_average.png" alt="Скользящее среднее запусков" loading="lazy" />
+            <a id="linkChartMovingAvg" href="#" target="_blank" rel="noopener">
+              <img id="imgChartMovingAvg" alt="Скользящее среднее запусков" loading="lazy" />
             </a>
           </figure>
         </div>
@@ -254,55 +254,14 @@
         <div class="card-header">
           <div>
             <h2>Экспорт данных в CSV и JSON</h2>
-            <p class="card-sub">Мгновенная выгрузка таблиц базы данных SpaceMonitor</p>
+            <p class="card-sub">Мгновенная выгрузка таблиц через Backend API</p>
           </div>
         </div>
-        <div class="export-grid">
-          <div class="export-item">
-            <div>
-              <strong>Астероиды (asteroids)</strong>
-              <p class="card-sub">Каталог NEO, диаметры и опасность</p>
-            </div>
-            <div class="export-actions">
-              <a class="btn btn-outline" href="/api/export/asteroids?file_format=csv">CSV</a>
-              <a class="btn btn-outline" href="/api/export/asteroids?file_format=json">JSON</a>
-            </div>
-          </div>
-          <div class="export-item">
-            <div>
-              <strong>Сближения (approaches)</strong>
-              <p class="card-sub">Даты пролётов, дистанции и скорости</p>
-            </div>
-            <div class="export-actions">
-              <a class="btn btn-outline" href="/api/export/approaches?file_format=csv">CSV</a>
-              <a class="btn btn-outline" href="/api/export/approaches?file_format=json">JSON</a>
-            </div>
-          </div>
-          <div class="export-item">
-            <div>
-              <strong>Космические запуски (launches)</strong>
-              <p class="card-sub">История миссий, ракет и стран</p>
-            </div>
-            <div class="export-actions">
-              <a class="btn btn-outline" href="/api/export/launches?file_format=csv">CSV</a>
-              <a class="btn btn-outline" href="/api/export/launches?file_format=json">JSON</a>
-            </div>
-          </div>
-          <div class="export-item">
-            <div>
-              <strong>Фото дня NASA (apod)</strong>
-              <p class="card-sub">Описания и ссылки на снимки</p>
-            </div>
-            <div class="export-actions">
-              <a class="btn btn-outline" href="/api/export/apod?file_format=csv">CSV</a>
-              <a class="btn btn-outline" href="/api/export/apod?file_format=json">JSON</a>
-            </div>
-          </div>
-        </div>
+        <div class="export-grid" id="exportGrid"></div>
       </section>
     </main>
 
-    <!-- TAB 5: Notifications & Update Log -->
+    <!-- TAB 5: Notifications, Updates & Error Logs -->
     <main class="tab-panel" id="tab-notify">
       <div class="two-col">
         <section class="card glass">
@@ -367,6 +326,17 @@
           </div>
         </section>
       </div>
+
+      <section class="card glass">
+        <div class="card-header wrap">
+          <div>
+            <h2>Журнал ошибок приложения (logs/errors.log)</h2>
+            <p class="card-sub">Ошибки Backend API, парсеров и Frontend-клиента в реальном времени</p>
+          </div>
+          <button class="btn btn-ghost" id="refreshErrorLogsBtn">Обновить лог ошибок</button>
+        </div>
+        <pre class="error-log-box mono" id="errorLogBox">Загрузка журнала ошибок...</pre>
+      </section>
     </main>
   </div>
 
@@ -499,6 +469,7 @@
   <div id="chartTooltip" class="chart-tooltip" hidden></div>
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

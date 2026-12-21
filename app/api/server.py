@@ -1,32 +1,35 @@
-"""FastAPI-приложение SpaceMonitor: REST API, раздача графиков и SPA-дашборд."""
+"""Standalone Backend REST API SpaceMonitor с CORS и централизованным логированием ошибок."""
 
 from __future__ import annotations
 
 import csv
 import io
 import json
+import time
+import uuid
 from datetime import date
-from pathlib import Path
 from typing import Any, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.analytics.analyzer import SpaceAnalyzer
 from app.analytics.visualizer import SpaceVisualizer
 from app.config import AppConfig, load_config
 from app.database.connection import DatabaseManager
 from app.database.repository import SpaceRepository
-from app.logging_config import get_logger, setup_logging
+from app.logging_config import get_logger, read_recent_error_logs, setup_logging
 from app.services.collector import ALL_SOURCES, DataCollectorService
 from app.services.exporter import SUPPORTED_ENTITIES, DataExporterService
 from app.services.notifier import NotificationCriteria, TelegramNotifier
 
-logger = get_logger("web.server")
+logger = get_logger("api.server")
+frontend_error_logger = get_logger("frontend.errors")
 
-STATIC_DIR: Path = Path(__file__).resolve().parent / "static"
 ALLOWED_REPORT_FILES: frozenset[str] = frozenset(
     {
         "launches_by_year.png",
@@ -95,13 +98,23 @@ class NotifyRequest(BaseModel):
     dry_run: bool = True
 
 
-def create_app(
+class ClientErrorReport(BaseModel):
+    """Отчёт об ошибке на стороне Frontend-сайта для централизованного логирования."""
+
+    message: str = Field(..., min_length=1, max_length=1000)
+    source: Optional[str] = Field(default=None, max_length=300)
+    url: Optional[str] = Field(default=None, max_length=500)
+    stack: Optional[str] = Field(default=None, max_length=4000)
+    context: Optional[str] = Field(default=None, max_length=300)
+
+
+def create_api_app(
     config: Optional[AppConfig] = None,
     db_manager: Optional[DatabaseManager] = None,
     *,
     collector: Optional[DataCollectorService] = None,
 ) -> FastAPI:
-    """Создаёт и настраивает экземпляр FastAPI для SpaceMonitor."""
+    """Создаёт отдельный FastAPI REST API сервер SpaceMonitor (без раздачи HTML-сайта)."""
     app_config = config or load_config()
     setup_logging(app_config, console=True)
 
@@ -112,32 +125,175 @@ def create_app(
     manager.create_tables()
     reports_dir = app_config.resolve_path(app_config.analytics.reports_dir)
     reports_dir.mkdir(parents=True, exist_ok=True)
+    error_log_path = app_config.resolve_path(app_config.logging.error_file)
 
     app = FastAPI(
-        title="SpaceMonitor",
-        description="Веб-платформа мониторинга, анализа и визуализации космических данных",
+        title="SpaceMonitor REST API",
+        description="Независимый Backend API для мониторинга, анализа и визуализации космических данных",
         version=app_config.version,
     )
     app.state.config = app_config
     app.state.db_manager = manager
     app.state.collector = collector
 
-    if STATIC_DIR.exists():
-        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    # CORS для подключения отдельного Frontend-сайта
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(app_config.api.cors_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
-    @app.get("/", response_class=HTMLResponse)
-    def serve_index() -> HTMLResponse:
-        index_file = STATIC_DIR / "index.html"
-        if not index_file.exists():
-            raise HTTPException(status_code=500, detail="Файл интерфейса index.html не найден.")
-        return HTMLResponse(content=index_file.read_text(encoding="utf-8"))
+    # Middleware логирования HTTP-запросов и ошибок
+    @app.middleware("http")
+    async def log_requests_middleware(request: Request, call_next: Any) -> Response:
+        started = time.perf_counter()
+        client_host = request.client.host if request.client else "unknown"
+        try:
+            response = await call_next(request)
+        except Exception:
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            error_id = uuid.uuid4().hex[:8]
+            logger.exception(
+                "[error_id=%s] Необработанное исключение %s %s от %s (%.1f ms)",
+                error_id,
+                request.method,
+                request.url.path,
+                client_host,
+                duration_ms,
+            )
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "detail": "Внутренняя ошибка сервера. Подробности записаны в logs/errors.log.",
+                    "error_id": error_id,
+                },
+            )
+
+        duration_ms = (time.perf_counter() - started) * 1000.0
+        if response.status_code >= 500:
+            logger.error(
+                "HTTP %d | %s %s | client=%s | %.1f ms",
+                response.status_code,
+                request.method,
+                request.url.path,
+                client_host,
+                duration_ms,
+            )
+        elif response.status_code >= 400:
+            logger.warning(
+                "HTTP %d | %s %s | client=%s | %.1f ms",
+                response.status_code,
+                request.method,
+                request.url.path,
+                client_host,
+                duration_ms,
+            )
+        else:
+            logger.info(
+                "HTTP %d | %s %s | %.1f ms",
+                response.status_code,
+                request.method,
+                request.url.path,
+                duration_ms,
+            )
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        logger.error(
+            "Ошибка валидации запроса %s %s: %s",
+            request.method,
+            request.url.path,
+            exc.errors(),
+        )
+        return JSONResponse(status_code=422, content={"detail": exc.errors()})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(
+        request: Request, exc: StarletteHTTPException
+    ) -> JSONResponse:
+        if exc.status_code >= 500:
+            logger.error(
+                "HTTP-исключение %d на %s %s: %s",
+                exc.status_code,
+                request.method,
+                request.url.path,
+                exc.detail,
+            )
+        else:
+            logger.error(
+                "Ошибка запроса HTTP %d на %s %s: %s",
+                exc.status_code,
+                request.method,
+                request.url.path,
+                exc.detail,
+            )
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        error_id = uuid.uuid4().hex[:8]
+        logger.exception(
+            "[error_id=%s] Необработанная ошибка на %s %s: %s",
+            error_id,
+            request.method,
+            request.url.path,
+            exc,
+        )
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Внутренняя ошибка сервера. Подробности записаны в logs/errors.log.",
+                "error_id": error_id,
+            },
+        )
+
+    @app.get("/")
+    def api_root() -> dict[str, Any]:
+        return {
+            "service": "SpaceMonitor REST API",
+            "version": app_config.version,
+            "docs": "/docs",
+            "health": "/api/health",
+            "frontend_expected_origins": list(app_config.api.cors_origins),
+        }
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {
             "status": "ok",
+            "service": "spacemonitor-api",
             "app": app_config.name,
             "version": app_config.version,
+        }
+
+    @app.post("/api/client-errors", status_code=201)
+    def report_client_error(report: ClientErrorReport) -> dict[str, str]:
+        """Принимает и логирует ошибки, возникшие в браузере на Frontend-сайте."""
+        error_id = uuid.uuid4().hex[:8]
+        frontend_error_logger.error(
+            "[FRONTEND error_id=%s] %s | source=%s | url=%s | context=%s | stack=%s",
+            error_id,
+            report.message,
+            report.source or "-",
+            report.url or "-",
+            report.context or "-",
+            (report.stack or "-").replace("\n", " \\n ")[:1500],
+        )
+        return {"status": "logged", "error_id": error_id}
+
+    @app.get("/api/errors")
+    def get_error_logs(limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:
+        """Возвращает последние записи из выделенного файла ошибок logs/errors.log."""
+        lines = read_recent_error_logs(error_log_path, limit=limit)
+        return {
+            "file": str(error_log_path),
+            "count": len(lines),
+            "lines": lines,
         }
 
     @app.get("/api/summary")
@@ -292,8 +448,8 @@ def create_app(
             repo = SpaceRepository(session)
             source = repo.get_or_create_source(
                 code="manual",
-                name="Ручной ввод (Web/CLI)",
-                base_url="local://web",
+                name="Ручной ввод (API/CLI)",
+                base_url="local://api",
                 source_type="manual",
             )
             asteroid, created = repo.upsert_asteroid(
@@ -375,8 +531,8 @@ def create_app(
             repo = SpaceRepository(session)
             source = repo.get_or_create_source(
                 code="manual",
-                name="Ручной ввод (Web/CLI)",
-                base_url="local://web",
+                name="Ручной ввод (API/CLI)",
+                base_url="local://api",
                 source_type="manual",
             )
             launch, created = repo.upsert_launch(

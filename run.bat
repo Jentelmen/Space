@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
+set "PYTHONUTF8=1"
 
 cd /d "%~dp0"
 
@@ -13,7 +14,6 @@ if not exist "%PYTHON_EXE%" (
     exit /b 1
 )
 
-:: If arguments were passed (e.g. run.bat analyze), run CLI directly
 if not "%~1"=="" (
     "%PYTHON_EXE%" -m app.main %*
     exit /b %ERRORLEVEL%
@@ -22,22 +22,24 @@ if not "%~1"=="" (
 :menu
 cls
 echo ============================================================
-echo                  SpaceMonitor - Меню запуска
+echo                   SpaceMonitor - Launcher
 echo ============================================================
-echo  [1] Обновить данные из NASA API и Wikipedia
-echo  [2] Просмотреть астероиды в базе
-echo  [3] Просмотреть космические запуски в базе
-echo  [4] Добавить астероид вручную
-echo  [5] Запустить аналитику (сводка)
-echo  [6] Построить 3 графика и открыть папку reports\
-echo  [7] Экспортировать все данные в CSV и JSON
-echo  [8] Проверить уведомления о сближениях (dry-run)
-echo  [9] Запустить тесты pytest с проверкой покрытия
-echo  [W] Запустить локальный веб-сайт (http://127.0.0.1:8000)
-echo  [0] Выход
+echo  [1] Update data (NASA API + Wikipedia)
+echo  [2] Show asteroids from DB
+echo  [3] Show space launches from DB
+echo  [4] Add asteroid manually
+echo  [5] Run analytics summary
+echo  [6] Build 3 PNG charts and open reports\
+echo  [7] Export all data to CSV and JSON
+echo  [8] Check approach notifications (dry-run)
+echo  [9] Run pytest with coverage
+echo  [A] Start Backend API only (http://127.0.0.1:8000)
+echo  [F] Start Frontend site only (http://127.0.0.1:3000)
+echo  [W] Start BOTH Backend API + Frontend site
+echo  [0] Exit
 echo ============================================================
 set "choice="
-set /p "choice=Выберите действие (0-9, W): "
+set /p "choice=Select option (0-9, A, F, W): "
 
 if "%choice%"=="1" goto opt_update
 if "%choice%"=="2" goto opt_asteroids
@@ -48,11 +50,13 @@ if "%choice%"=="6" goto opt_report
 if "%choice%"=="7" goto opt_export
 if "%choice%"=="8" goto opt_notify
 if "%choice%"=="9" goto opt_tests
+if /i "%choice%"=="a" goto opt_api
+if /i "%choice%"=="f" goto opt_frontend
 if /i "%choice%"=="w" goto opt_web
 if "%choice%"=="0" goto opt_exit
 
 echo.
-echo Некорректный выбор. Попробуйте снова.
+echo Invalid option. Try again.
 pause
 goto menu
 
@@ -60,8 +64,8 @@ goto menu
 echo.
 set "sdate="
 set "edate="
-set /p "sdate=Начальная дата YYYY-MM-DD (Enter = по умолчанию): "
-set /p "edate=Конечная дата YYYY-MM-DD  (Enter = по умолчанию): "
+set /p "sdate=Start date YYYY-MM-DD (Enter = default): "
+set /p "edate=End date   YYYY-MM-DD (Enter = default): "
 set "ARGS=update"
 if not "%sdate%"=="" set "ARGS=!ARGS! --start-date %sdate%"
 if not "%edate%"=="" set "ARGS=!ARGS! --end-date %edate%"
@@ -95,19 +99,19 @@ set "haz="
 set "apdate="
 set "dist="
 set "vel="
-set /p "nid=NASA ID (например, 99942): "
-set /p "aname=Название астероида (например, 99942 Apophis): "
-set /p "dmin=Мин. диаметр в км (Enter пропустить): "
-set /p "dmax=Макс. диаметр в км (Enter пропустить): "
-set /p "haz=Потенциально опасен? (y/n): "
-set /p "apdate=Дата сближения YYYY-MM-DD (Enter пропустить): "
+set /p "nid=NASA ID (e.g. 99942): "
+set /p "aname=Asteroid name (e.g. 99942 Apophis): "
+set /p "dmin=Min diameter km (Enter to skip): "
+set /p "dmax=Max diameter km (Enter to skip): "
+set /p "haz=Potentially hazardous? (y/n): "
+set /p "apdate=Approach date YYYY-MM-DD (Enter to skip): "
 set "ARGS=add-asteroid --nasa-id "!nid!" --name "!aname!""
 if not "!dmin!"=="" set "ARGS=!ARGS! --diameter-min !dmin!"
 if not "!dmax!"=="" set "ARGS=!ARGS! --diameter-max !dmax!"
 if /i "!haz!"=="y" set "ARGS=!ARGS! --hazardous"
 if not "!apdate!"=="" (
-    set /p "dist=Дистанция сближения в км (обязательно > 0): "
-    set /p "vel=Скорость в км/с (например, 7.42): "
+    set /p "dist=Miss distance km (> 0): "
+    set /p "vel=Velocity km/s (e.g. 7.42): "
     set "ARGS=!ARGS! --approach-date !apdate! --distance-km !dist!"
     if not "!vel!"=="" set "ARGS=!ARGS! --velocity-km-s !vel!"
 )
@@ -154,11 +158,19 @@ echo.
 pause
 goto menu
 
+:opt_api
+echo.
+call "%~dp0run_api.bat"
+goto menu
+
+:opt_frontend
+echo.
+call "%~dp0run_frontend.bat"
+goto menu
+
 :opt_web
 echo.
-"%PYTHON_EXE%" -m app.main web --host 127.0.0.1 --port 8000 --open-browser
-echo.
-pause
+call "%~dp0run_web.bat"
 goto menu
 
 :opt_exit

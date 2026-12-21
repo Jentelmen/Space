@@ -157,6 +157,12 @@ html, body {
   color: #a7f3d0;
 }
 
+.status-pill.offline {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fda4af;
+}
+
 .dot {
   width: 8px;
   height: 8px;
@@ -166,6 +172,11 @@ html, body {
 .dot-online {
   background: var(--emerald);
   box-shadow: 0 0 10px var(--emerald);
+}
+
+.dot-offline {
+  background: var(--danger);
+  box-shadow: 0 0 10px var(--danger);
 }
 
 /* Buttons & Inputs */
@@ -577,6 +588,22 @@ html, body {
 
 .data-table a:hover {
   text-decoration: underline;
+}
+
+/* Error Log Box */
+.error-log-box {
+  margin: 0;
+  padding: 14px 16px;
+  background: rgba(4, 8, 18, 0.92);
+  border: 1px solid rgba(244, 63, 94, 0.28);
+  border-radius: 12px;
+  color: #fecdd3;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  max-height: 300px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* Reports Gallery */

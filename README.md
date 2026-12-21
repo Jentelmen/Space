@@ -323,13 +323,27 @@ python -m app.main apod --limit 5
 # 10. Запустить планировщик автоматического обновления данных
 python -m app.main schedule --interval-minutes 60 --send-telegram
 
-# 11. Запустить локальный веб-сайт (FastAPI + дашборд)
-python -m app.main web --host 127.0.0.1 --port 8000 --open-browser
+# 11. Запустить отдельный Backend REST API (FastAPI + CORS + логирование ошибок в logs/errors.log)
+python -m app.main api --host 127.0.0.1 --port 8000
+
+# 12. Запустить отдельный Frontend-сайт (независимый статический сервер)
+python -m app.main frontend --host 127.0.0.1 --port 3000 --api-url http://127.0.0.1:8000 --open-browser
 ```
 
-Также для Windows добавлены готовые `.bat`-файлы в корне проекта:
-- `run_web.bat` — запуск локального веб-сайта SpaceMonitor (`http://127.0.0.1:8000`) с автоматическим открытием в браузере.
+Для Windows в корне проекта доступны готовые `.bat`-файлы:
+- `run_api.bat` — запуск **только Backend REST API** (`http://127.0.0.1:8000`, Swagger: `/docs`, лог ошибок: `logs/errors.log`).
+- `run_frontend.bat` — запуск **только Frontend-сайта** (`http://127.0.0.1:3000`).
+- `run_web.bat` — запуск обоих независимых сервисов сразу в двух окнах с открытием сайта в браузере.
 - `run.bat` — интерактивное консольное меню со всеми командами.
+
+### Логирование ошибок
+
+Все ошибки записываются в выделенный ротируемый файл `logs/errors.log` (помимо общего `logs/spacemonitor.log`):
+- ошибки парсеров и сетевых запросов (NASA API, Wikipedia);
+- ошибки валидации (HTTP 422), ошибки HTTP (4xx/5xx) и необработанные исключения Backend API (HTTP 500 со стектрейсом и `error_id`);
+- ошибки на стороне браузера (Frontend отправляет их в `POST /api/client-errors`).
+
+Просмотреть последние ошибки можно в `logs/errors.log`, через `GET /api/errors` или во вкладке **«Уведомления и журнал ошибок»** на сайте.
 
 ---
 
